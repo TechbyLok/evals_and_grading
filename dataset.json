@@ -1,0 +1,14 @@
+[
+    {
+        "task": "Write a Python function that takes an S3 bucket name and a prefix, and uses boto3 to return a list of all object keys under that prefix, handling pagination so that more than 1000 objects are returned correctly.",
+        "format": "python"
+    },
+    {
+        "task": "Write a Java method that takes an AWS region string and a DynamoDB table name, creates a DynamoDbClient using the AWS SDK for Java v2, and returns the approximate item count of the table using the DescribeTable API.",
+        "format": "Java"
+    },
+    {
+        "task": "Write a regular expression that matches a valid AWS IAM role ARN in the format arn:aws:iam::<12-digit-account-id>:role/<role-name>, where the role name may contain alphanumeric characters and the symbols + = , . @ _ - and may include an optional path such as /service-role/ before the role name.",
+        "format": "regex"
+    }
+]

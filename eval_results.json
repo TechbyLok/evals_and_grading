@@ -1,0 +1,65 @@
+[
+    {
+        "test_case": {
+            "task": "Write a Python function that takes an S3 bucket name and a prefix, and uses boto3 to return a list of all object keys under that prefix, handling pagination so that more than 1000 objects are returned correctly.",
+            "format": "python"
+        },
+        "generated_solution": "```python\nimport logging\nfrom typing import List\n\nimport boto3\nfrom botocore.exceptions import BotoCoreError, ClientError\n\nlogger = logging.getLogger(__name__)\n\n\ndef list_s3_keys(bucket: str, prefix: str = \"\", s3_client=None) -> List[str]:\n    \"\"\"\n    Return all object keys under the given prefix in an S3 bucket.\n\n    Uses the ListObjectsV2 paginator to handle buckets with more than\n    1000 objects.\n\n    Raises:\n        ClientError, BotoCoreError: on AWS/API failures.\n    \"\"\"\n    if not bucket:\n        raise ValueError(\"bucket must be a non-empty string\")\n\n    s3 = s3_client or boto3.client(\"s3\")\n    keys: List[str] = []\n\n    try:\n        paginator = s3.get_paginator(\"list_objects_v2\")\n        for page in paginator.paginate(Bucket=bucket, Prefix=prefix):\n            keys.extend(obj[\"Key\"] for obj in page.get(\"Contents\", []))\n    except (ClientError, BotoCoreError) as exc:\n        logger.error(\"Failed to list s3://%s/%s: %s\", bucket, prefix, exc)\n        raise\n\n    return keys\n```",
+        "evaluation": {
+            "strengths": [
+                "Uses the boto3 list_objects_v2 paginator, so pagination past 1000 objects is handled correctly without manual continuation-token logic.",
+                "Uses page.get('Contents', []) to handle empty pages or prefixes with no matches, so it returns an empty list instead of raising KeyError.",
+                "Accepts an optional injectable s3_client for testability, validates the bucket, and logs then re-raises AWS errors with the context preserved."
+            ],
+            "weaknesses": [
+                "Builds the whole list in memory, which could be heavy for very large buckets. A generator variant or a note about this would help.",
+                "Does not handle edge cases such as keys that represent folder placeholders (ending with '/'). It also lacks options like a Delimiter or a RequestPayer for requester-pays buckets.",
+                "Minimal input validation and typing: s3_client has no type hint, and prefix=None is not handled. Using `s3_client or boto3.client` would also misbehave with falsy mock objects."
+            ],
+            "reasoning": "The solution meets the task requirements. It uses the correct paginator API, handles empty results, and has reasonable error handling and documentation. The remaining issues are minor: memory use for huge listings, small typing and validation gaps, and no optional features such as requester-pays. It is correct, idiomatic, and concise.",
+            "score": 9
+        }
+    },
+    {
+        "test_case": {
+            "task": "Write a Java method that takes an AWS region string and a DynamoDB table name, creates a DynamoDbClient using the AWS SDK for Java v2, and returns the approximate item count of the table using the DescribeTable API.",
+            "format": "Java"
+        },
+        "generated_solution": "```java\nimport software.amazon.awssdk.regions.Region;\nimport software.amazon.awssdk.services.dynamodb.DynamoDbClient;\nimport software.amazon.awssdk.services.dynamodb.model.DescribeTableRequest;\nimport software.amazon.awssdk.services.dynamodb.model.DescribeTableResponse;\nimport software.amazon.awssdk.services.dynamodb.model.DynamoDbException;\nimport software.amazon.awssdk.services.dynamodb.model.ResourceNotFoundException;\n\npublic final class DynamoDbTableUtil {\n\n    private DynamoDbTableUtil() {\n    }\n\n    /**\n     * Returns the approximate item count of a DynamoDB table.\n     * Note: DynamoDB updates this value roughly every six hours.\n     *\n     * @param regionId  AWS region (e.g. \"us-east-1\")\n     * @param tableName DynamoDB table name\n     * @return approximate item count\n     * @throws IllegalArgumentException if inputs are invalid or the table does not exist\n     * @throws RuntimeException         if the DescribeTable call fails\n     */\n    public static long getApproximateItemCount(String regionId, String tableName) {\n        if (regionId == null || regionId.isBlank()) {\n            throw new IllegalArgumentException(\"regionId must not be null or blank\");\n        }\n        if (tableName == null || tableName.isBlank()) {\n            throw new IllegalArgumentException(\"tableName must not be null or blank\");\n        }\n\n        try (DynamoDbClient client = DynamoDbClient.builder()\n                .region(Region.of(regionId))\n                .build()) {\n\n            DescribeTableResponse response = client.describeTable(\n                    DescribeTableRequest.builder().tableName(tableName).build());\n\n            Long count = response.table().itemCount();\n            return count != null ? count : 0L;\n\n        } catch (ResourceNotFoundException e) {\n            throw new IllegalArgumentException(\n                    \"Table '\" + tableName + \"' not found in region \" + regionId, e);\n        } catch (DynamoDbException e) {\n            throw new RuntimeException(\"Failed to describe table '\" + tableName + \"': \"\n                    + e.awsErrorDetails().errorMessage(), e);\n        }\n    }\n}\n```",
+        "evaluation": {
+            "strengths": [
+                "Correctly uses AWS SDK v2: builds a DynamoDbClient with the region, calls describeTable, and reads table().itemCount(), which satisfies the task.",
+                "Uses try-with-resources so the client is closed and no HTTP resources leak.",
+                "Validates inputs and maps ResourceNotFoundException to a clear IllegalArgumentException. The Javadoc notes that the count is only updated about every six hours."
+            ],
+            "weaknesses": [
+                "In the DynamoDbException handler, e.awsErrorDetails() can return null (for example on client-side or network failures, though those are usually SdkClientException and not caught here). Calling errorMessage() on it could throw an NPE and hide the original error. It should use e.getMessage() or a null check.",
+                "It creates a new client on every call, which is inefficient if the method is called repeatedly. It also cannot be injected or mocked for testing, and an overload that accepts a client would help.",
+                "SdkClientException, such as network failures or missing credentials, is not handled explicitly. Region.of with an invalid string is not validated, and wrapping errors in a bare RuntimeException is less specific than a custom exception."
+            ],
+            "reasoning": "The solution is correct and idiomatic. It uses the right API, closes the client, validates inputs, and handles the not-found case. The main defect is a potential NPE from awsErrorDetails() in the error handler. Creating the client per call and the limited testability are design drawbacks, but they are acceptable for the stated task, so the overall quality is good.",
+            "score": 8
+        }
+    },
+    {
+        "test_case": {
+            "task": "Write a regular expression that matches a valid AWS IAM role ARN in the format arn:aws:iam::<12-digit-account-id>:role/<role-name>, where the role name may contain alphanumeric characters and the symbols + = , . @ _ - and may include an optional path such as /service-role/ before the role name.",
+            "format": "regex"
+        },
+        "generated_solution": "```python\nimport re\n\nIAM_ROLE_ARN_RE = re.compile(\n    r'^arn:aws:iam::[0-9]{12}:role/(?:[A-Za-z0-9+=,.@_-]+/)*[A-Za-z0-9+=,.@_-]{1,64}$'\n)\n\ndef is_valid_iam_role_arn(arn: str) -> bool:\n    \"\"\"Return True if arn is a valid IAM role ARN, otherwise False.\"\"\"\n    if not isinstance(arn, str):\n        return False\n    return IAM_ROLE_ARN_RE.fullmatch(arn) is not None\n\n\n# Examples\nassert is_valid_iam_role_arn(\"arn:aws:iam::123456789012:role/MyRole\")\nassert is_valid_iam_role_arn(\"arn:aws:iam::123456789012:role/service-role/My_Role+1\")\nassert not is_valid_iam_role_arn(\"arn:aws:iam::12345:role/MyRole\")\nassert not is_valid_iam_role_arn(\"arn:aws:iam::123456789012:role/\")\n```\n\nRaw regex:\n\n```\n^arn:aws:iam::[0-9]{12}:role/(?:[A-Za-z0-9+=,.@_-]+/)*[A-Za-z0-9+=,.@_-]{1,64}$\n```",
+        "evaluation": {
+            "strengths": [
+                "The regex matches the required format: fixed arn:aws:iam:: prefix, exactly 12 digits for the account ID, role/, an optional path, then the role name. The allowed character class [A-Za-z0-9+=,.@_-] is correct, with the hyphen placed last so it is literal.",
+                "It enforces the 1-64 character limit on the role name and uses fullmatch with anchors, so it won't match partial strings. The examples include both positive and negative cases, and the function checks the input type.",
+                "The optional path is handled with a repeated group, so multi-segment paths such as /a/b/Role work. A path with no segments, as in role/MyRole, also works."
+            ],
+            "weaknesses": [
+                "It only supports the aws partition. It rejects aws-cn and aws-us-gov, which are valid IAM ARN partitions. This is acceptable given the task wording, but it limits real-world use.",
+                "The path segments follow the role-name character class, but real IAM paths may contain a wider set of printable ASCII characters and must start and end with a slash. They also have a 512-character limit, which the regex does not enforce. Because path segments are unbounded, the regex is looser than IAM in some ways and stricter in others.",
+                "The $ anchor in Python allows a trailing newline with re.match, but fullmatch avoids that problem. The raw regex alone, used elsewhere with match, could accept a trailing newline. There are also no comments or verbose formatting explaining the regex."
+            ],
+            "reasoning": "The solution satisfies the stated requirements: 12-digit account ID, role name character set, optional path, and the length limit. It is concise and correct for typical inputs and well tested with simple examples. Its minor limitations are the lack of other partitions, the simplified path rules, and the trailing-newline caveat for the standalone regex. These do not undermine the core task.",
+            "score": 8
+        }
+    }
+]
